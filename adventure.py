@@ -13,7 +13,7 @@ import pygame
 
 import display
 from constants import (
-    WHITE, BLACK, Rows, Cols, Square, BORDER, BOARD_SIZE,
+    WHITE, BLACK, Rows, Cols, Square, BORDER, BOARD_SIZE, COMPACT,
     BORDER_OUTER, LIGHT_SQUARE, DARK_SQUARE, COLOR_GOLD,
 )
 from game import Game
@@ -590,8 +590,13 @@ class AdventureGame(Game):
     """Game + bandeau d'objectif dans la bordure haute du plateau."""
     banner = ""
 
+    def _panel_banner_lines(self):
+        if not COMPACT or not self.banner:
+            return []
+        return [p.strip() for p in self.banner.split("•")]
+
     def _draw_hud(self):
-        if not self.banner or self._ai_thinking:
+        if COMPACT or not self.banner or self._ai_thinking:
             return
         s = _font(18, True).render(self.banner, True, COLOR_GOLD)
         self.win.blit(s, s.get_rect(center=(self._board_width // 2, BORDER // 2)))
