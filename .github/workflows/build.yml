@@ -29,6 +29,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libffi-dev libssl-dev
           pip install buildozer "cython<3"
-      - run: buildozer -v android debug
+      - name: Preparer le SDK (premier passage, echec attendu)
+        run: buildozer -v android debug || true
+      - name: Installer des build-tools stables
+        run: yes | $HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "build-tools;34.0.0"
+      - name: Build APK
+        run: buildozer -v android debug
       - uses: actions/upload-artifact@v4
         with: { name: Echecs-android, path: bin/*.apk }
