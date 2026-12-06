@@ -12,7 +12,7 @@ from constants import (
     Width, Height, Square, Rows, Cols,
     LIGHT_SQUARE, DARK_SQUARE,
     CAPTURE_RING, MOVE_DOT,
-    PANEL_WIDTH,
+    PANEL_WIDTH, PANEL_PAD, COMPACT,
 )
 try:
     from ai import get_best_move
@@ -765,6 +765,11 @@ class Game:
         self.win.blit(overlay, (0, 0))
         font = self._fhud()
         txt  = font.render("⚙  IA en train de calculer son coup...", True, (160, 220, 255))
+        if COMPACT:      # bordure fine : le message va dans le panneau, sous le titre
+            cx = self._board_width + self._panel_width // 2
+            small = self._fhist().render("IA en train de calculer…", True, (160, 220, 255))
+            self.win.blit(small, small.get_rect(center=(cx, PANEL_PAD + 34)))
+            return
         cx   = self.width // 2
         cy   = BORDER // 2
         self.win.blit(txt, txt.get_rect(center=(cx, cy)))
@@ -772,6 +777,10 @@ class Game:
 
     #  HUD — tour en cours + pièces capturées                              #
     # ═══════════════════════════════════════════════════════════════════ #
+    def _panel_banner_lines(self):
+        """Lignes d'objectif à afficher dans le panneau (vide par défaut ; surchargé par l'aventure)."""
+        return []
+
     def _draw_hud(self):
         # ---- (indicateur de tour déplacé dans le panneau latéral) ----
         # ---- (compteurs de pièces capturées déplacés dans le panneau latéral) ----
@@ -858,7 +867,7 @@ class Game:
         font_small = self._fhist()
 
         cx = px + pw // 2   # centre horizontal du panneau
-        y  = BORDER         # curseur vertical
+        y  = PANEL_PAD      # curseur vertical
 
         # ── Titre ───────────────────────────────────────────────────────
         title_str = ((getattr(self.network, "label", "") or "PARTIE EN LIGNE")
@@ -868,6 +877,14 @@ class Game:
         y += title.get_height() + 6
         pygame.draw.line(self.win, (80, 50, 15), (px + 16, y), (px + pw - 16, y), 1)
         y += 10
+
+        # ── Objectif (mode aventure, bordure fine) ───────────────────────
+        for line in self._panel_banner_lines():
+            surf = font_val.render(line, True, COLOR_GOLD)
+            self.win.blit(surf, surf.get_rect(center=(cx, y + surf.get_height() // 2)))
+            y += surf.get_height() + 4
+        if self._panel_banner_lines():
+            y += 6
 
         # ── Badge connexion réseau ────────────────────────────────────────
         if self.network is not None:
@@ -987,7 +1004,7 @@ class Game:
 
         if self._history:
             line_h   = 15
-            max_show = min(20, (ph - y - BORDER) // line_h)
+            max_show = min(20, (ph - y - PANEL_PAD) // line_h)
             recent   = self._history[-max_show:]
 
             for i, entry in enumerate(recent):
@@ -1006,7 +1023,7 @@ class Game:
         # ── Bouton Abandonner ─────────────────────────────────────────────
         btn_w, btn_h = pw - 24, (46 if IS_ANDROID else 36)
         btn_x = px + 12
-        resign_btn_y = ph - BORDER - btn_h * 2 - 14
+        resign_btn_y = ph - PANEL_PAD - btn_h * 2 - 14
         can_resign = (
             (self.status in ("playing", "check") and self.network is None)
             or (self.network is not None and self.turn == self.my_color and self.status in ("playing", "check"))
@@ -1031,7 +1048,7 @@ class Game:
         self.win.blit(resign_lbl, resign_lbl.get_rect(center=self._resign_btn_rect.center))
 
         # ── Bouton Annuler ────────────────────────────────────────────────
-        btn_y = ph - BORDER - btn_h - 6
+        btn_y = ph - PANEL_PAD - btn_h - 6
         can_undo = bool(self._undo_stack) and self.status not in ("checkmate", "stalemate", "kings_draw", "resign")
 
         self._undo_btn_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
@@ -1151,6 +1168,8 @@ class Game:
         Affiche uniquement le nom du joueur Noir en haut du plateau.
         Le joueur Blanc et l'indicateur de tour sont dans le panneau latéral.
         """
+        if COMPACT:      # bordure fine : les noms sont déjà dans le panneau latéral
+            return
         font = self._fhud()
         pad  = 6
 
