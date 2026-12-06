@@ -3,7 +3,7 @@ from Pieces import Pawn, Rook, Knight, Bishop, Queen, King
 from constants import (
     WHITE, BLACK,
     LIGHT_SQUARE, DARK_SQUARE,
-    BORDER, BORDER_OUTER, BORDER_INNER, COORD_COLOR,
+    BORDER, COMPACT, BORDER_OUTER, BORDER_INNER, COORD_COLOR,
     SEL_TINT, MOVE_DOT, CAPTURE_RING, CHECK_TINT,
     Square, Rows, Cols
 )
@@ -100,6 +100,9 @@ class Board:
         )
         pygame.draw.rect(self.win, BORDER_INNER, inner_rect, 2)
 
+        if COMPACT:      # bordure fine : les coordonnées sont dessinées dans les cases
+            return
+
         # Coordinate labels
         font = self._get_font(14)
         for i in range(8):
@@ -156,6 +159,26 @@ class Board:
                     ck = pygame.Surface((self.square, self.square), pygame.SRCALPHA)
                     ck.fill(CHECK_TINT)
                     self.win.blit(ck, rect.topleft)
+
+        if COMPACT:
+            self._draw_inner_coords()
+
+    def _draw_inner_coords(self):
+        """Mode compact : chiffres (1-8) en haut à gauche de la colonne a,
+        lettres (a-h) en bas à droite de la rangée 1, dans la couleur opposée à la case."""
+        font = self._get_font(14)
+        sq = self.square
+        for i in range(8):
+            light = (i + 0) % 2 == 0
+            col = DARK_SQUARE if light else LIGHT_SQUARE
+            num = font.render(str(8 - i), True, col)
+            self.win.blit(num, (self.offset_x + BORDER + 3,
+                                self.offset_y + BORDER + i * sq + 2))
+            light = (7 + i) % 2 == 0
+            col = DARK_SQUARE if light else LIGHT_SQUARE
+            lbl = font.render(COORD_LABELS[i], True, col)
+            self.win.blit(lbl, (self.offset_x + BORDER + (i + 1) * sq - lbl.get_width() - 3,
+                                self.offset_y + BORDER + 8 * sq - lbl.get_height() - 1))
 
     def draw_available_moves(self, moves, square):
         for row, col in moves:
