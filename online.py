@@ -145,7 +145,7 @@ def connection_screen(win, clock):
                 ip = start_local_server(hp)
                 hosting = (ip, hp)
                 state = "connecting"
-            except OSError as e:
+            except Exception as e:
                 state, msg = "error", f"Impossible de démarrer le serveur : {e}"
 
         if state == "connect_now":
