@@ -12,7 +12,12 @@ def resource_path(relative_path):
 #  Window & board geometry                                            #
 # ------------------------------------------------------------------ #
 BOARD_SIZE   = 680          # pixels for the 8x8 grid
-BORDER       = 40           # decorative border around the board
+# Mode compact (Android) : bordure décorative réduite pour agrandir le plateau.
+# CHESS_COMPACT=1 permet de le tester sur PC.
+COMPACT = (("ANDROID_ARGUMENT" in os.environ) or hasattr(sys, "getandroidapilevel")
+           or bool(os.environ.get("CHESS_COMPACT")))
+BORDER       = 14 if COMPACT else 40   # decorative border around the board
+PANEL_PAD    = 40           # marge haute/basse du panneau latéral (indépendante de BORDER)
 PANEL_WIDTH  = 260          # panneau latéral droit (stats & historique)
 BOARD_OFFSET_X = 0          # le plateau commence à x=0
 Width        = BOARD_SIZE + BORDER * 2 + PANEL_WIDTH
