@@ -22,6 +22,11 @@ from Pieces import Pawn, Rook, Knight, Bishop, Queen, King
 
 END_STATES = ("checkmate", "stalemate", "kings_draw", "resign")
 
+# Aide au joueur : après HELP_DELAY_MS sans coup joué, le meilleur coup est mis en surbrillance.
+HELP_DELAY_MS = 60_000
+HELP_DEPTH = 5            # profondeur de recherche du conseiller
+HELP_MAX_SECONDS = 4.0    # plafond de calcul du conseil
+
 # Pour tester : définir la variable d'environnement ECHECS_DEBUG_UNLOCK=1 débloque tous les niveaux
 UNLOCK_ALL = os.environ.get("ECHECS_DEBUG_UNLOCK") == "1"
 
@@ -104,6 +109,14 @@ def badge_text(lv):
     if t == "mate":
         return "Mat en %d" % lv["mate_in"]
     return {"capture": "Butin", "duel": "Duel", "win": "Victoire", "boss": "BOSS"}[t]
+
+
+_DEPTH_LABEL = {1: "facile", 2: "moyenne", 3: "difficile", 4: "très difficile", 5: "experte"}
+
+
+def stars_text(n):
+    """Étoiles en texte pour les messages : « 2 étoiles »."""
+    return "%d étoile%s" % (n, "s" if n > 1 else "")
 
 
 def world_of(idx):
@@ -419,11 +432,14 @@ def map_screen(win, clock, progress, focus=None):
                 pygame.draw.rect(win, txt, (x - 11, y - 3, 22, 16), border_radius=3)
                 pygame.draw.arc(win, txt, (x - 8, y - 15, 16, 20), 0, math.pi, 3)
 
-            lbl = f_small.render(badge_text(lv), True,
-                                 (230, 190, 100) if unlocked else (100, 80, 45))
-            win.blit(lbl, lbl.get_rect(center=(x, y + rad + 14)))
-            if unlocked:
-                _draw_stars_row(win, x, y - rad - 14, 9, stars)
+            if unlocked and stars:
+                # niveau réussi : les étoiles obtenues (dorées) remplacent l'étiquette sous le rond
+                _draw_stars_row(win, x, y + rad + 16, 11, stars)
+                pygame.draw.circle(win, (255, 220, 110), (x, y), rad + 2, 2)
+            else:
+                lbl = f_small.render(badge_text(lv), True,
+                                     (230, 190, 100) if unlocked else (100, 80, 45))
+                win.blit(lbl, lbl.get_rect(center=(x, y + rad + 14)))
 
         # Barre de défilement
         if max_off > 0:
@@ -440,8 +456,9 @@ def map_screen(win, clock, progress, focus=None):
         pygame.draw.line(win, (140, 90, 25), (0, MAP_TOP - 20), (W, MAP_TOP - 20), 2)
         title = f_title.render("AVENTURE", True, COLOR_GOLD)
         win.blit(title, title.get_rect(center=(W // 2, 56)))
-        sub = f_small.render("%d / %d étoiles  •  %d niveaux" % (
-            progress.total_stars(), 3 * len(LEVELS), len(LEVELS)), True, (200, 160, 80))
+        done_levels = sum(1 for v in progress.stars.values() if v > 0)
+        sub = f_small.render("%d / %d étoiles  •  %d / %d niveaux réussis" % (
+            progress.total_stars(), 3 * len(LEVELS), done_levels, len(LEVELS)), True, (200, 160, 80))
         win.blit(sub, sub.get_rect(center=(W // 2, 100)))
         hov = back_rect.collidepoint(mx, my)
         _draw_button(win, back_rect, "Menu", hov, primary=False, font=_font(22, True))
@@ -516,11 +533,18 @@ def level_intro(win, clock, progress, idx):
             y += 28
 
         s = f_small.render("Vous jouez les Blancs.  Difficulté de l'IA : %s" %
-                           {1: "facile", 2: "moyenne"}.get(lv["depth"], "difficile"),
+                           _DEPTH_LABEL.get(lv["depth"], "très difficile"),
                            True, (140, 110, 50))
-        win.blit(s, s.get_rect(center=(rect.centerx, rect.bottom - 120)))
+        win.blit(s, s.get_rect(center=(rect.centerx, rect.bottom - 122)))
 
-        _draw_stars_row(win, rect.right - 80, rect.y + 34, 9, progress.stars.get(idx, 0))
+        best = progress.stars.get(idx, 0)
+        if best:
+            lab = f_small.render("Record : %s" % stars_text(best), True, (255, 220, 120))
+            win.blit(lab, lab.get_rect(center=(rect.centerx, rect.bottom - 150)))
+            _draw_stars_row(win, rect.centerx, rect.bottom - 178, 13, best)
+        else:
+            lab = f_small.render("Pas encore réussi", True, (140, 110, 50))
+            win.blit(lab, lab.get_rect(center=(rect.centerx, rect.bottom - 150)))
 
         _draw_button(win, btn_play, "Jouer", btn_play.collidepoint(mx, my), True)
         _draw_button(win, btn_back, "Retour", btn_back.collidepoint(mx, my), False)
@@ -635,6 +659,24 @@ def compute_stars(lv, moves_used, undos, attempt):
     return 1
 
 
+def _sq_name(row, col):
+    return "abcdefgh"[col] + str(8 - row)
+
+
+def _compute_hint(game, color=WHITE):
+    """Meilleur coup de `color` (Blancs par défaut) « sur le moment » : (from_row, from_col, to_row, to_col) ou None."""
+    import ai
+    game._ai_thinking = True
+    game.update_window()
+    pygame.event.pump()
+    game._ai_thinking = False
+    res = ai.get_hint(game, color, depth=HELP_DEPTH, time_limit=HELP_MAX_SECONDS)
+    if res is None:
+        return None
+    piece, row, col = res
+    return (piece.row, piece.col, row, col)
+
+
 def play_level(win, clock, images, idx, attempt):
     """Joue un niveau. Retourne dict(result='win'|'lose'|'quit', stars, reason, moves)."""
     lv = LEVELS[idx]
@@ -648,6 +690,8 @@ def play_level(win, clock, images, idx, attempt):
 
     undos = 0
     prev_len = 0
+    help_t0 = pygame.time.get_ticks()       # début de réflexion du joueur
+    help_len = len(game._history)
     while True:
         clock.tick(60)
         moves_used = sum(1 for h in game._history if h["color"] == WHITE)
@@ -665,6 +709,25 @@ def play_level(win, clock, images, idx, attempt):
         else:
             game.banner = "Mat en %d coups max   •   Coups : %d/%d" % (
                 lv["limit"], moves_used, lv["limit"])
+
+        # Aide : le chrono repart à chaque coup (joué, de l'IA ou annulé)
+        now = pygame.time.get_ticks()
+        if len(game._history) != help_len:
+            help_len = len(game._history)
+            help_t0 = now
+            game.hint_move = None
+        waited = now - help_t0
+        if (game.turn == WHITE and game.status in ("playing", "check") and not game._promotion_pending):
+            if game.hint_move:
+                game.banner = "AIDE : jouez %s - %s   •   Coups : %d/%d" % (
+                    _sq_name(*game.hint_move[:2]), _sq_name(*game.hint_move[2:]), moves_used, lv["limit"])
+            elif HELP_DELAY_MS - waited <= 10_000:
+                game.banner += "   •   Aide dans %d s" % max(0, (HELP_DELAY_MS - waited + 999) // 1000)
+            if waited >= HELP_DELAY_MS and not game.hint_move:
+                game.hint_move = _compute_hint(game)
+        else:
+            help_t0 = now
+            game.hint_move = None
 
         verdict = _evaluate(game, lv, captured, moves_used)
         if verdict is not None:
