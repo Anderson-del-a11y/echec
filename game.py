@@ -1,17 +1,15 @@
+import math
 import pygame
 import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import Board
 from display import present as _present, mouse_pos as _mouse_pos, IS_ANDROID
-from Pieces import Queen, Rook
+from Pieces import Rook
 from constants import (
     WHITE, BLACK,
-    COLOR_GOLD, COLOR_SILVER, COLOR_WHITE, COLOR_BLACK,
-    HUD_BG, BORDER, BOARD_SIZE,
-    Width, Height, Square, Rows, Cols,
-    LIGHT_SQUARE, DARK_SQUARE,
-    CAPTURE_RING, MOVE_DOT,
+    COLOR_GOLD,
+    BORDER, BOARD_SIZE,
     PANEL_WIDTH, PANEL_PAD, COMPACT,
 )
 try:
@@ -39,7 +37,7 @@ class Game:
         # ai_color : couleur jouee par l'IA (WHITE ou BLACK), None = humain vs humain
         self.ai_color = ai_color
         self.ai_depth = ai_depth
-        self.ai_depth_label = {1: "Facile", 2: "Moyen", 3: "Difficile"}.get(ai_depth, f"Niv.{ai_depth}")
+        self.ai_depth_label = {1: "Facile", 2: "Facile+", 3: "Moyen", 4: "Difficile", 5: "Expert"}.get(ai_depth, f"Niv.{ai_depth}")
 
         # Réseau : NetworkClient ou None
         self.network   = network
@@ -78,6 +76,14 @@ class Game:
 
         # Promotion en attente : (row, col, piece_color) ou None
         self._promotion_pending = None
+        self._promo_rects = None
+        self._network_move_in_progress = False
+        self._result_sent = False
+        self._resigned_color = None
+
+        # Aide : coup conseillé (from_row, from_col, to_row, to_col) ou None — affiché en surbrillance
+        self.hint_move = None
+        self.hint_text = ""     # message d'aide affiché (ex. « AIDE : jouez e2 - e4 »)
 
         # Fonts
         self._font_hud   = None
@@ -140,6 +146,7 @@ class Game:
         self._draw_player_tags()
 
         self.board.draw_available_moves(self.valid_moves, self.square)
+        self._draw_hint()
         self.board.draw_pieces()
         self._draw_hud()
         self._draw_side_panel()
@@ -148,10 +155,36 @@ class Game:
 
         if self.status in ("checkmate", "stalemate", "kings_draw", "resign"):
             self._draw_end_screen()
-        elif self._promotion_pending:
+        elif self._promotion_pending and (self.network is None
+                or self._promotion_pending[2] == self.my_color):
             self._draw_promotion_menu()
 
         _present()
+
+    def _draw_hint(self):
+        """Surligne le coup conseillé (case de départ en bleu, case d'arrivée en vert, clignotant)."""
+        if not self.hint_move:
+            return
+        if self.hint_text and not COMPACT:
+            t = self._fhud().render(self.hint_text, True, COLOR_GOLD)
+            self.win.blit(t, t.get_rect(center=(self._board_width // 2, BORDER // 2)))
+        fr, fc, tr, tc = self.hint_move
+        sq = self.square
+        pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 220.0)
+        for (r, c), col in (((fr, fc), (60, 170, 255)), ((tr, tc), (70, 230, 120))):
+            x = self.board.offset_x + BORDER + c * sq
+            y = self.board.offset_y + BORDER + r * sq
+            s = pygame.Surface((sq, sq), pygame.SRCALPHA)
+            s.fill((*col, int(70 + 80 * pulse)))
+            pygame.draw.rect(s, (*col, 255), (0, 0, sq, sq), 4)
+            self.win.blit(s, (x, y))
+        # flèche légère entre les deux cases
+        cx1 = self.board.offset_x + BORDER + fc * sq + sq // 2
+        cy1 = self.board.offset_y + BORDER + fr * sq + sq // 2
+        cx2 = self.board.offset_x + BORDER + tc * sq + sq // 2
+        cy2 = self.board.offset_y + BORDER + tr * sq + sq // 2
+        pygame.draw.line(self.win, (70, 230, 120), (cx1, cy1), (cx2, cy2), 5)
+        pygame.draw.circle(self.win, (70, 230, 120), (cx2, cy2), 11)
 
     def handle_click(self, row, col):
         if self.status in ("checkmate", "stalemate", "kings_draw", "resign"):
@@ -468,7 +501,7 @@ class Game:
         """
         if not self._promotion_pending:
             return
-        from Pieces import Queen, Rook, Bishop, Knight
+        from Pieces import Queen, Bishop, Knight
         row, col, color = self._promotion_pending
         ikey_prefix = "w" if color == WHITE else "b"
         type_to_ikey = {
@@ -571,6 +604,9 @@ class Game:
             return
         if not hasattr(self, '_promo_rects') or self._promo_rects is None:
             return
+        # En ligne : seul le propriétaire du pion choisit sa promotion
+        if self.network is not None and self._promotion_pending[2] != self.my_color:
+            return
         for ptype, rect in self._promo_rects.items():
             if rect.collidepoint(x, y):
                 self.apply_promotion(ptype)
@@ -607,7 +643,6 @@ class Game:
         else:
             rook_col, rook_dest = 0, col + 1
         rook = self.board.board[row][rook_col]
-        orig_row, orig_col = king.row, king.col
         self.board.board[king.row][king.col] = 0
         king.piece_move(row, col)
         self.board.board[row][col] = king
@@ -679,12 +714,10 @@ class Game:
         Retourne True si le plateau ne contient plus que les deux rois.
         Dans ce cas, aucun des deux joueurs ne peut gagner → match nul.
         """
-        for r in range(self.rows):
-            for c in range(self.cols):
-                p = self.board.board[r][c]
-                if p != 0 and p.type != "King":
-                    return False
-        return True
+        rest = [p.type for row in self.board.board for p in row
+                if p != 0 and p.type != "King"]
+        # roi seul, ou roi + un seul fou/cavalier : mat impossible
+        return not rest or (len(rest) == 1 and rest[0] in ("Bishop", "Knight"))
 
     def _update_status(self):
         # Ne pas écraser un abandon
