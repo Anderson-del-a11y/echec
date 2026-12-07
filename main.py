@@ -232,7 +232,7 @@ def mode_selection_screen(win, clock):
 
     btn_adv = ModeButton(
         start_x, base_y, btn_w, btn_h, f_mode, f_sub,
-        "STAR", "Aventure", "320 niveaux"
+        "STAR", "Aventure", "640 niveaux"
     )
     btn_pvp = ModeButton(
         start_x + (btn_w + gap), base_y, btn_w, btn_h, f_mode, f_sub,
@@ -363,7 +363,7 @@ def color_selection_screen(win, clock):
 def difficulty_selection_screen(win, clock):
     """
     Écran de sélection du niveau de difficulté de l'IA.
-    Retourne un entier : 1 (Facile), 2 (Moyen), 3 (Difficile).
+    Retourne la profondeur de l'IA : 1 (Facile), 3 (Moyen), 4 (Difficile), 5 (Expert).
     """
     W, H = win.get_size()
 
@@ -382,16 +382,17 @@ def difficulty_selection_screen(win, clock):
 
     cx = W // 2
 
-    btn_w, btn_h = 168, 165
-    gap  = 24
-    total_w = btn_w * 3 + gap * 2
+    btn_w, btn_h = 140, 165
+    gap  = 16
+    total_w = btn_w * 4 + gap * 3
     start_x = cx - total_w // 2
     base_y  = H // 2 - btn_h // 2 + 30
 
     LEVELS = [
-        ("★☆☆", "Facile",    "Parfait pour débuter",     1, (70, 180, 80)),
-        ("★★☆", "Moyen",     "Un vrai défi tactique",    2, (210, 155, 40)),
-        ("★★★", "Difficile", "L'IA joue en profondeur",  3, (190, 55, 55)),
+        ("★☆☆☆", "Facile",    "Pour débuter",          1, (70, 180, 80)),
+        ("★★☆☆", "Moyen",     "Un vrai défi tactique", 3, (210, 155, 40)),
+        ("★★★☆", "Difficile", "Calcule en profondeur", 4, (190, 55, 55)),
+        ("★★★★", "Expert",    "Sans pitié", 5, (140, 60, 190)),
     ]
 
     class DiffButton:
@@ -456,7 +457,7 @@ def difficulty_selection_screen(win, clock):
         win.fill(BORDER_OUTER)
         _draw_checkerboard_bg(win, W, H)
 
-        vw, vh = 580, 320
+        vw, vh = 680, 320
         vx, vy = cx - vw // 2, H // 2 - vh // 2 - 10
         panel = pygame.Surface((vw, vh), pygame.SRCALPHA)
         pygame.draw.rect(panel, (12, 6, 2, 225), (0, 0, vw, vh), border_radius=20)
@@ -564,9 +565,29 @@ def main():
 
     game = start_new_game()
 
+    # Aide (mode « Contre l'IA ») : après HELP_DELAY_MS sans coup du joueur, on surligne le meilleur coup
+    help_len, help_t0, help_game = 0, pygame.time.get_ticks(), game
+
     run = True
     while run:
         clock.tick(FPS)
+
+        if game.ai_color is not None and game.network is None:
+            now = pygame.time.get_ticks()
+            human = BLACK if game.ai_color == WHITE else WHITE
+            if len(game._history) != help_len or game is not help_game:   # coup joué / annulé / nouvelle partie
+                help_len, help_t0, help_game = len(game._history), now, game
+                game.hint_move = None
+            if (game.turn == human and game.status in ("playing", "check")
+                    and not game._promotion_pending):
+                if now - help_t0 >= adventure.HELP_DELAY_MS and not game.hint_move:
+                    game.hint_move = adventure._compute_hint(game, human)
+                    if game.hint_move:
+                        game.hint_text = "AIDE : jouez %s - %s" % (
+                            adventure._sq_name(*game.hint_move[:2]), adventure._sq_name(*game.hint_move[2:]))
+            else:
+                help_t0 = now
+                game.hint_move = None
 
         # Coup de l'IA si c'est son tour
         if (game.ai_color is not None
