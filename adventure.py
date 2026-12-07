@@ -636,9 +636,18 @@ def _evaluate(game, lv, captured, moves_used):
     if st == "checkmate":
         return "win" if game.turn == BLACK else ("lose", "Vous avez été mis échec et mat.")
     if st == "stalemate":
-        return ("lose", "Pat : la partie est nulle.")
+        if game.turn == BLACK:
+            return ("lose", "Pat : vous avez bloqué le roi adverse sans lui donner échec. "
+                            "Laissez-lui une case libre ou donnez échec et mat.")
+        return ("lose", "Pat : vous n'avez plus aucun coup légal sans être en échec. "
+                        "La partie est nulle.")
     if st == "kings_draw":
-        return ("lose", "Il ne reste que les rois : partie nulle.")
+        others = [p for row in game.board.board for p in row
+                  if p != 0 and p.type != "King"]
+        if not others:
+            return ("lose", "Il ne reste que les deux rois : partie nulle.")
+        return ("lose", "Matériel insuffisant : roi + un seul fou ou cavalier ne peut pas "
+                        "mater. Partie nulle.")
     if lv["type"] == "capture" and captured >= lv["target"]:
         return "win"
     if moves_used >= lv["limit"] and game.turn == BLACK:
