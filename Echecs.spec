@@ -38,6 +38,8 @@ a = Analysis(
         'pygame.image',
         'pygame.mixer',
         'adventure',
+        'engine',
+        'levels_data',
         'levels',
         'online',
         'ui',
