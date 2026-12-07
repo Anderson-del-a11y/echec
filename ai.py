@@ -1,6 +1,7 @@
 """
 ai.py — Moteur IA pour le jeu d'échecs
-Algorithme : Minimax avec élagage Alpha-Bêta (profondeur réduite)
+Algorithme : moteur rapide engine.py (alpha-bêta, approfondissement itératif, quiétude…)
+(l'ancien minimax reste disponible : legacy_minimax_move)
 Évaluation  : valeurs matérielles + tables de poids positionnels (PST)
 Optimisations :
 - Tri des coups (captures d'abord) au lieu de random.shuffle -> alpha-bêta plus efficace
@@ -384,10 +385,32 @@ def minimax(game, depth, alpha, beta, maximizing, ai_color):
 # ──────────────────────────────────────────────────────────────────────────────
 #  Interface publique
 # ──────────────────────────────────────────────────────────────────────────────
-def get_best_move(game, ai_color, depth=2):
+# Garde-fou : une recherche ne dépasse jamais ce délai (utile sur un téléphone lent). Mettre None
+# pour une recherche strictement reproductible (génération / vérification des niveaux).
+SAFETY_SECONDS = 12.0
+
+
+def get_best_move(game, ai_color, depth=2, time_limit="default"):
     """
-    Calcule et retourne le meilleur coup pour l'IA.
+    Calcule et retourne le meilleur coup pour `ai_color` avec le moteur rapide (engine.py).
+    depth : 1-2 = facile (sans quiétude), 3 = moyen, 4+ = difficile / expert (plus profond).
     Retourne (piece, row, col) ou None si aucun coup disponible.
     """
+    from engine import best_move_from_game
+    tl = SAFETY_SECONDS if time_limit == "default" else time_limit
+    res = best_move_from_game(game, ai_color, depth, tl)
+    if res is None:
+        return None
+    piece, row, col, _score = res
+    return piece, row, col
+
+
+def get_hint(game, color, depth=5, time_limit=4.0):
+    """Meilleur coup « sur le moment » pour `color` : retourne (piece, row, col) ou None."""
+    return get_best_move(game, color, depth=depth, time_limit=time_limit)
+
+
+def legacy_minimax_move(game, ai_color, depth=2):
+    """Ancien moteur (minimax sur les objets du jeu), conservé pour les tests de comparaison."""
     _, best = minimax(game, depth, float('-inf'), float('inf'), True, ai_color)
     return best
