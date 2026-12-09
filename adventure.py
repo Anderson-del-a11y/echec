@@ -19,6 +19,9 @@ from constants import (
 from game import Game
 from levels import LEVELS, WORLDS, LEVELS_VERSION
 from Pieces import Pawn, Rook, Knight, Bishop, Queen, King
+import logging
+logger = logging.getLogger(__name__)
+
 
 END_STATES = ("checkmate", "stalemate", "kings_draw", "resign")
 
@@ -58,7 +61,7 @@ class Progress:
             if int(data.get("levels_version", 1)) == LEVELS_VERSION:
                 p.stars = {int(k): max(0, min(3, int(v))) for k, v in data.get("stars", {}).items()}
         except Exception:
-            pass            # première partie ou fichier illisible : on repart de zéro
+            logger.warning("sauvegarde de progression illisible : on repart de zéro", exc_info=True)
         return p
 
     def save(self):
@@ -67,7 +70,7 @@ class Progress:
                 json.dump({"stars": {str(k): v for k, v in self.stars.items()},
                            "gold": self.gold, "levels_version": LEVELS_VERSION}, f)
         except Exception:
-            pass            # sauvegarde impossible : le jeu continue quand même
+            logger.warning("sauvegarde de progression impossible", exc_info=True)
 
     def unlocked(self, idx):
         if UNLOCK_ALL:
@@ -144,7 +147,7 @@ def _font(size, bold=False):
                 f = pygame.font.SysFont(name, size, bold=bold)
                 break
             except Exception:
-                pass
+                logger.debug("police indisponible : essai suivant", exc_info=True)
         _fonts[key] = f
     return _fonts[key]
 
@@ -686,6 +689,31 @@ def _compute_hint(game, color=WHITE):
     return (piece.row, piece.col, row, col)
 
 
+def hint_step(game, color=WHITE):
+    """
+    Version non bloquante de _compute_hint : lance le calcul de l'aide dans un thread, puis
+    renvoie (from_row, from_col, to_row, to_col) dès qu'il est prêt (None tant qu'il calcule).
+    À appeler à chaque image ; un résultat périmé (un coup a été joué entre-temps) est ignoré.
+    """
+    import ai
+    key = (len(game._history), len(game._undo_stack), game.turn)
+    cur = getattr(game, "_hint_search", None)
+    if cur is None:
+        game._hint_search = (ai.AsyncSearch(game, color, HELP_DEPTH, HELP_MAX_SECONDS), key)
+        return None
+    search, skey = cur
+    if not search.done:
+        return None
+    game._hint_search = None
+    if skey != key:
+        return None
+    res = search.resolve(game)
+    if res is None:
+        return None
+    piece, row, col = res
+    return (piece.row, piece.col, row, col)
+
+
 def play_level(win, clock, images, idx, attempt):
     """Joue un niveau. Retourne dict(result='win'|'lose'|'quit', stars, reason, moves)."""
     lv = LEVELS[idx]
@@ -733,7 +761,7 @@ def play_level(win, clock, images, idx, attempt):
             elif HELP_DELAY_MS - waited <= 10_000:
                 game.banner += "   •   Aide dans %d s" % max(0, (HELP_DELAY_MS - waited + 999) // 1000)
             if waited >= HELP_DELAY_MS and not game.hint_move:
-                game.hint_move = _compute_hint(game)
+                game.hint_move = hint_step(game)
         else:
             help_t0 = now
             game.hint_move = None
@@ -745,13 +773,7 @@ def play_level(win, clock, images, idx, attempt):
         # Coup de l'IA
         if (game.turn == BLACK and game.status in ("playing", "check")
                 and not game._promotion_pending):
-            game._ai_thinking = True
-            game.update_window()
-            pygame.event.pump()
-            game._ai_thinking = False
-            game.do_ai_move()
-            continue
-
+            game.ai_step()      # calcul en arrière-plan : on continue d'afficher et d'écouter
         game.update_window()
 
         for event in display.get_events():
