@@ -3,7 +3,7 @@
 Le jeu utilise du **TCP brut** (pas du HTTP) : il faut un hébergeur qui expose un port TCP.
 Render, Heroku, Vercel, etc. (HTTP uniquement) ne conviennent **pas**.
 
-> Le serveur se compose de **deux fichiers** : `server.py` et `rules.py` (validation des coups). Copiez-les ensemble.
+> Le serveur se compose de **trois fichiers** : `server.py`, `server_store.py` (base SQLite) et `rules.py` (validation des coups). Copiez-les ensemble.
 
 ## Option A — VPS (le plus simple et le plus stable)
 N'importe quel VPS Linux (Contabo, Hetzner, OVH, Oracle Cloud gratuit…) :
@@ -40,7 +40,7 @@ Adresse : `<nom-app>.fly.dev`, port 5555.
 ## Option C — Docker
 ```bash
 docker build -t echecs-serveur .
-docker run -d --restart=always -p 5555:5555 echecs-serveur
+docker run -d --restart=always -p 5555:5555 -v echecs-data:/data -e CHESS_DB=/data/chess_server.db echecs-serveur
 ```
 
 ## Brancher le client
@@ -50,3 +50,31 @@ docker run -d --restart=always -p 5555:5555 echecs-serveur
 
 ## Vérifier
 Depuis n'importe quel PC : `python -c "import socket;socket.create_connection(('VOTRE_HOTE',5555),5);print('OK')"`
+
+## TLS (connexion chiffrée) — recommandé avant tout hébergement public
+Serveur : fournir un certificat et sa clé (Let's Encrypt, par ex.) :
+```bash
+CHESS_TLS_CERT=/etc/letsencrypt/live/mon.domaine/fullchain.pem \
+CHESS_TLS_KEY=/etc/letsencrypt/live/mon.domaine/privkey.pem  python server.py
+```
+Quand TLS est actif, le clair est refusé (sauf `CHESS_ALLOW_PLAINTEXT=1`). Client : dans `server_config.py`
+mettre `USE_TLS = True` (ou `CHESS_TLS=1`) ; le certificat est vérifié. Certificat auto-signé :
+`CHESS_TLS_CA=/chemin/cert.pem`. `CHESS_TLS_VERIFY=0` est réservé aux tests.
+
+## Variables d'environnement du serveur
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `CHESS_DB` | `chess_server.db` | Fichier SQLite (joueurs, Elo, tournois) — **à placer sur un volume persistant** |
+| `CHESS_SECRET` | généré et conservé dans la base | Clé de signature des jetons (à fixer si plusieurs instances) |
+| `CHESS_TLS_CERT` / `CHESS_TLS_KEY` | — | Active TLS |
+| `CHESS_ALLOW_PLAINTEXT` | 0 si TLS, 1 sinon | Accepter aussi les connexions non chiffrées |
+| `CHESS_GRACE` | 45 | Délai (s) pour se reconnecter en pleine partie |
+| `CHESS_RESTORE_GRACE` | 120 | Délai (s) laissé aux inscrits d'un tournoi restauré |
+| `CHESS_TOKEN_TTL` | 2592000 (30 j) | Durée de vie d'un jeton |
+| `CHESS_ALLOW_LEGACY` | 1 | Accepter les anciens clients (sans jeton) |
+| `CHESS_STRICT_NAMES` | 0 | Pseudo déjà classé : jeton obligatoire |
+| `CHESS_RATE_BURST` / `CHESS_RATE_PER_SEC` / `CHESS_RATE_KICK` | 60 / 30 / 200 | Limitation de débit |
+| `CHESS_MAX_CONN_PER_IP` | 50 | Connexions simultanées par adresse |
+| `CHESS_LOG_LEVEL` | INFO | Niveau des journaux |
+
+Pour un hébergement public : activer TLS, passer `CHESS_ALLOW_LEGACY=0` quand tous les clients sont à jour.
