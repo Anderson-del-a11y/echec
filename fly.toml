@@ -14,3 +14,8 @@ primary_region = "cdg"
 
   [[services.ports]]
     port = 5555
+
+# Base SQLite persistante (joueurs, Elo, tournois) : fly volumes create echecs_data --size 1
+[mounts]
+  source = "echecs_data"
+  destination = "/data"
